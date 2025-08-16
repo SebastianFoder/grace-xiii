@@ -1,0 +1,286 @@
+
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?  @db.Text
+  access_token       String?  @db.Text
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?  @db.Text
+  session_state      String?
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  role          String    @default("player") // Add coach/player roles
+
+  Setup Setup[]
+
+  Vod Vod[]
+
+  Note Note[]
+
+  Event Event[]
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+enum OWRole {
+  TANK
+  DPS
+  SUPPORT
+}
+
+enum MapMode {
+  CONTROL
+  ESCORT
+  HYBRID
+  PUSH
+  FLASHPOINT
+  OTHER
+}
+
+enum Side {
+  ATTACK
+  DEFENSE
+  NEUTRAL
+}
+
+enum EventType {
+  SCRIM
+  OFFICIAL
+}
+
+enum EventResult {
+  WIN
+  LOSS
+  DRAW
+  TBD
+}
+
+enum VodCategory {
+  TEAM_REVIEW
+  MATCH_VOD
+  SCRIM_VOD
+  OTHER
+}
+
+// ---------- Heroes & Maps ----------
+model Hero {
+  id        String  @id @default(cuid())
+  key       String  @unique // e.g. "reinhardt"
+  name      String  @unique
+  role      OWRole
+  imageUrl  String? // hero portrait
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  setups    SetupHero[]
+}
+
+model MapPoint {
+  id        String   @id @default(cuid())
+  mapId     String
+  map       Map      @relation(fields: [mapId], references: [id], onDelete: Cascade)
+
+
+  name      String
+  pushType  PushPointType? // Only used if map.mode == PUSH
+  pointNum  Int?           // Only used if map.mode == FLASHPOINT
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  SetupPointStep SetupPointStep[]
+}
+
+enum PushPointType {
+  BEFORE_CHECKPOINT
+  AFTER_CHECKPOINT
+}
+
+model Map {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  mode      MapMode
+  imageUrl  String?  // map screenshot / minimap
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  points    MapPoint[]
+  setups    Setup[]
+
+  EventMap EventMap[]
+}
+
+// ---------- Strategies / Setups ----------
+model Setup {
+  id        String   @id @default(cuid())
+  mapId     String
+  map       Map      @relation(fields: [mapId], references: [id], onDelete: Cascade)
+  name      String
+  side      Side
+  notes     String?
+
+  createdBy String
+  creator   User     @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  heroes    SetupHero[]
+
+  SetupPointStep SetupPointStep[]
+}
+
+model SetupHero {
+  id       String @id @default(cuid())
+  setupId  String
+  heroId   String
+  role     OWRole
+
+  setup    Setup  @relation(fields: [setupId], references: [id], onDelete: Cascade)
+  hero     Hero   @relation(fields: [heroId], references: [id], onDelete: Restrict)
+
+}
+
+model Vod {
+  id          String      @id @default(cuid())
+  category    VodCategory
+  url         String
+  title       String?
+  description String?
+  eventId     String?
+  event       Event?      @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  createdBy   String
+  creator     User        @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  notes       Note[]
+}
+
+model Note {
+  id          String   @id @default(cuid())
+  content     String
+  tags        String[] // ["Ult economy","Positioning","Target focus"]
+
+  eventId     String?
+  event       Event?   @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  eventMapId  String?
+  eventMap    EventMap? @relation(fields: [eventMapId], references: [id], onDelete: SetNull)
+
+  vodId       String?
+  vod         Vod?     @relation(fields: [vodId], references: [id], onDelete: SetNull)
+
+  playerId    String? // if you have a Profile model
+
+  createdBy   String
+  author      User     @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+
+model SetupPointStep {
+  id          String   @id @default(cuid())
+  setupId     String
+  pointId     String
+  orderIndex  Int      // sequence of steps
+  title       String?  // short label
+  text        String?  // detailed instruction
+  youtubeUrl  String?
+  timestampS  Int?     // seconds in YT link
+
+  setup       Setup    @relation(fields: [setupId], references: [id], onDelete: Cascade)
+  point       MapPoint @relation(fields: [pointId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([setupId, pointId, orderIndex])
+}
+
+model Event {
+  id           String      @id @default(cuid())
+  type         EventType
+  date         DateTime
+  opponentName String
+  league       String?     // for official matches
+  tournament   String?
+  stage        String?
+  bestOf       Int?
+  result       EventResult @default(TBD)
+  teamScore    Int?
+  oppScore     Int?
+
+  createdBy String
+  creator   User        @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  maps EventMap[]
+  vods Vod[]
+
+  Note Note[]
+}
+
+model EventMap {
+  id         String   @id @default(cuid())
+  eventId    String
+  mapId      String
+  mapOrder   Int
+  teamScore  Int?
+  oppScore   Int?
+  result     EventResult @default(TBD)
+  vodUrl     String?
+
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  map        Map      @relation(fields: [mapId], references: [id], onDelete: Restrict)
+
+  notes Note[]
+}
